@@ -20,4 +20,16 @@ public class Customer {
 @Column(name = "customer_id")
 private Long customerId;
 
+@Column(name = "full_name", nullable = false, length = 100)
+private String fullName;
+
+@Column(unique = true, length = 150)
+private String email;
+
+@Column(unique = true, length = 15)
+private String phone;
+
+@CreationTimestamp
+@Column(name = "created_at", updatable = false)
+private LocalDateTime createdAt;
 }
