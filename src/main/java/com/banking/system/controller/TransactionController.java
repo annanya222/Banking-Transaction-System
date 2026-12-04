@@ -1,4 +1,5 @@
 package com.banking.system.controller;
+
 import com.banking.system.dto.TransactionRequest;
 import com.banking.system.dto.TransactionResponse;
 import com.banking.system.service.TransactionService;
@@ -33,9 +34,19 @@ return ResponseEntity
 @PostMapping("/withdrawal")
 public ResponseEntity<TransactionResponse> withdraw(@Valid @RequestBody TransactionRequest request) {
     
-TransactionResponse response =transactionService.withdraw(request);
+TransactionResponse response = transactionService.withdraw(request);
 return ResponseEntity
 .status(HttpStatus.CREATED)
 .body(response);
 }
+
+
+@PostMapping("/transfer")
+public ResponseEntity<TransactionResponse> transfer(@Valid @RequestBody TransactionRequest request) {
+    TransactionResponse response = transactionService.transfer(request);
+    return ResponseEntity
+           .status(HttpStatus.CREATED)
+                .body(response);
+}
+
 }
