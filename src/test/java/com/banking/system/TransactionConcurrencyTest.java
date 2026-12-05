@@ -21,6 +21,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.banking.system.exception.InsufficientBalanceException;
 
 @SpringBootTest
 class TransactionConcurrencyTest {
@@ -79,7 +80,7 @@ class TransactionConcurrencyTest {
                             )
                     );
                     return true;
-                } catch (IllegalStateException exception) {
+                } catch (InsufficientBalanceException exception) {
                     return false;
                 }
             });
@@ -99,7 +100,7 @@ class TransactionConcurrencyTest {
                             )
                     );
                     return true;
-                } catch (IllegalStateException exception) {
+                } catch (InsufficientBalanceException exception) {
                     return false;
                 }
             });

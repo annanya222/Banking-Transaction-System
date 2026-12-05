@@ -19,8 +19,21 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+import com.banking.system.exception.AccountNotFoundException;
+import com.banking.system.exception.AccountInactiveException;
+import com.banking.system.exception.InsufficientBalanceException;
+import com.banking.system.exception.InvalidTransactionException;
+import com.banking.system.exception.DuplicateTransactionException;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 @Service
 public class TransactionService {
+
+private static final Logger log = LoggerFactory.getLogger(TransactionService.class);
 
     private final AccountRepository accountRepository;
     private final BankTransactionRepository transactionRepository;
@@ -29,11 +42,16 @@ public class TransactionService {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
     }
-                             //
+        
+    
+                                        //
     @Transactional
     public TransactionResponse deposit(TransactionRequest request) {
-
-        validateRequest(request, TransactionType.DEPOSIT);
+                
+                  long startTime = System.nanoTime();
+            
+            try{
+         validateRequest(request, TransactionType.DEPOSIT);
 
         TransactionResponse existing = getExistingTransaction(request, TransactionType.DEPOSIT);
 
@@ -45,16 +63,14 @@ public class TransactionService {
 
 
         if (request.destinationAccount() == null || request.destinationAccount().isBlank()) {
-            throw new IllegalArgumentException(
-                    "Destination account is required for deposit"
-            );
+          throw new InvalidTransactionException("Destination account is required for deposit");
         }
 
         Account account = accountRepository
                 .findByAccountIdForUpdate(request.destinationAccount())
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Destination account not found"
-                ));
+                .orElseThrow(() -> new AccountNotFoundException(
+        "Destination account not found: " + request.destinationAccount()
+));
 
         validateActiveAccount(account);
 
@@ -68,7 +84,26 @@ public class TransactionService {
        transaction.setStatus(TransactionStatus.SUCCESS);
        BankTransaction savedTransaction = transactionRepository.saveAndFlush(transaction);
 
+         logSuccessAfterCommit(savedTransaction, "DEPOSIT", startTime);
         return createResponse( savedTransaction, "Deposit successful");
+           
+         }catch (RuntimeException e) {
+
+    log.error("TRANSACTION_FAILURE | transactionId={} | account={} | operation={} | reason={}",
+
+            request != null ? request.transactionId() : null,
+
+            request != null ? request.destinationAccount() : null,
+
+            "DEPOSIT",
+
+            e.getMessage(),
+
+            e
+    );
+
+    throw e;
+}
     }
 
 
@@ -76,7 +111,9 @@ public class TransactionService {
 
     @Transactional
     public TransactionResponse withdraw(TransactionRequest request) {
+          long startTime = System.nanoTime();
 
+          try{
         validateRequest(request, TransactionType.WITHDRAWAL);
 
         TransactionResponse existing = getExistingTransaction(request, TransactionType.WITHDRAWAL);
@@ -88,23 +125,19 @@ public class TransactionService {
            BankTransaction transaction = reserveTransaction(request, TransactionType.WITHDRAWAL);
 
         if (request.sourceAccount() == null || request.sourceAccount().isBlank()) {
-            throw new IllegalArgumentException(
-                    "Source account is required for withdrawal"
-            );
+           throw new InvalidTransactionException("Source account is required for withdrawal");
         }
 
         Account account = accountRepository.findByAccountIdForUpdate(request.sourceAccount())
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Source account not found"
-                ));
+                .orElseThrow(() -> new AccountNotFoundException(
+        "Source account not found: " + request.sourceAccount()
+));
 
         validateActiveAccount(account);
 
         if (account.getBalance().compareTo(request.amount()) < 0) 
         {
-            throw new IllegalStateException(
-                    "Insufficient account balance"
-            );
+            throw new InsufficientBalanceException("Insufficient account balance");
         }
 
         BigDecimal newBalance = account.getBalance().subtract(request.amount());
@@ -120,7 +153,27 @@ public class TransactionService {
 
            BankTransaction savedTransaction =  transactionRepository.saveAndFlush(transaction);
 
+                  logSuccessAfterCommit(savedTransaction, "WITHDRAWAL", startTime);
                    return createResponse(savedTransaction, "Withdrawal successful");
+
+    }catch (RuntimeException e) {
+
+    log.error(
+            "TRANSACTION_FAILURE | transactionId={} | account={} | operation={} | reason={}",
+
+            request != null ? request.transactionId() : null,
+
+            request != null ? request.sourceAccount() : null,
+
+            "WITHDRAWAL",
+
+            e.getMessage(),
+
+            e
+    );
+
+    throw e;
+}
     }
 
 
@@ -129,6 +182,8 @@ public class TransactionService {
 @Transactional
 public TransactionResponse transfer(TransactionRequest request) {
 
+     long startTime = System.nanoTime();
+     try{
     validateRequest(request, TransactionType.TRANSFER);
 
      TransactionResponse existing = getExistingTransaction(request, TransactionType.TRANSFER);
@@ -139,18 +194,18 @@ public TransactionResponse transfer(TransactionRequest request) {
       BankTransaction transaction = reserveTransaction(request, TransactionType.TRANSFER);
 
     if (request.sourceAccount() == null || request.sourceAccount().isBlank()) {
-        throw new IllegalArgumentException("Source account is required");
+        throw new InvalidTransactionException("Source account is required");
     }
 
     if (request.destinationAccount() == null || request.destinationAccount().isBlank()) {
-        throw new IllegalArgumentException("Destination account is required");
+        throw new InvalidTransactionException("Destination account is required");
     }
 
     String sourceId = request.sourceAccount();
     String destinationId = request.destinationAccount();
 
     if (sourceId.equals(destinationId)) {
-        throw new IllegalArgumentException("Source and destination accounts cannot be the same");
+        throw new InvalidTransactionException("Source and destination accounts cannot be the same");
     }
 
 
@@ -160,11 +215,11 @@ public TransactionResponse transfer(TransactionRequest request) {
 
     Account firstAccount = accountRepository
             .findByAccountIdForUpdate(firstId)
-            .orElseThrow(() -> new IllegalArgumentException("Account not found: " + firstId));
+           .orElseThrow(() -> new AccountNotFoundException("Account not found: " + firstId));
 
     Account secondAccount = accountRepository
-            .findByAccountIdForUpdate(secondId)
-            .orElseThrow(() -> new IllegalArgumentException("Account not found: " + secondId));
+        .findByAccountIdForUpdate(secondId)
+        .orElseThrow(() -> new AccountNotFoundException("Account not found: " + secondId));
 
   
     Account sourceAccount = sourceId.equals(firstId) ? firstAccount : secondAccount;
@@ -175,7 +230,7 @@ public TransactionResponse transfer(TransactionRequest request) {
     validateActiveAccount(destinationAccount);
 
     if (sourceAccount.getBalance().compareTo(request.amount()) < 0) {
-        throw new IllegalStateException("Insufficient balance in source account");
+       throw new InsufficientBalanceException("Insufficient balance in source account");
     }
 
     
@@ -194,7 +249,27 @@ public TransactionResponse transfer(TransactionRequest request) {
           transaction.setStatus(TransactionStatus.SUCCESS);
 
          BankTransaction savedTransaction = transactionRepository.saveAndFlush(transaction);
+
+            logSuccessAfterCommit(savedTransaction, "TRANSFER", startTime);
             return createResponse(savedTransaction, "Transfer successful");
+}catch (RuntimeException e) {
+
+    log.error(
+            "TRANSACTION_FAILURE | transactionId={} | account={} | operation={} | reason={}",
+
+            request != null ? request.transactionId() : null,
+
+            request != null ? request.sourceAccount() : null,
+
+            "TRANSFER",
+
+            e.getMessage(),
+
+            e
+    );
+
+    throw e;
+}
 }
 
 
@@ -209,9 +284,8 @@ private TransactionResponse getExistingTransaction( TransactionRequest request,T
                         && java.util.Objects.equals( existing.getRequestedDestinationAccount(), request.destinationAccount());
 
                 if (!sameTransaction) {
-                    throw new IllegalArgumentException(
-                            "Transaction ID already exists with different details: "
-                                    + request.transactionId()
+                 throw new DuplicateTransactionException("Transaction ID already exists with different details: "
+                 + request.transactionId()
                     );
                 }
 
@@ -252,37 +326,28 @@ private TransactionResponse getExistingTransaction( TransactionRequest request,T
     private void validateRequest(TransactionRequest request, TransactionType expectedType) {
 
         if (request == null) {
-            throw new IllegalArgumentException("Transaction request cannot be empty");
+            throw new InvalidTransactionException("Transaction request cannot be empty");
         }
 
         if (request.type() != expectedType) {
-            throw new IllegalArgumentException(
-                    "Invalid transaction type for this operation"
-            );
+            throw new InvalidTransactionException("Invalid transaction type for this operation");
         }
 
         if (request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException(
-                    "Transaction amount must be greater than zero"
-            );
+            throw new InvalidTransactionException("Transaction amount must be greater than zero");
         }
 
         if (request.transactionId() == null || request.transactionId().isBlank()) {
-            throw new IllegalArgumentException(
-                    "Transaction ID is required"
-            );
+            throw new InvalidTransactionException( "Transaction ID is required");
         }
     }
-
 
 
 
     private void validateActiveAccount(Account account) {
 
         if (!"ACTIVE".equalsIgnoreCase(account.getStatus())) {
-            throw new IllegalStateException(
-                    "Account is not active"
-            );
+            throw new AccountInactiveException("Account is not active");
         }
     }
 
@@ -298,5 +363,43 @@ private TransactionResponse getExistingTransaction( TransactionRequest request,T
                         ? transaction.getCreatedAt()
                         : LocalDateTime.now()
         );
+    } 
+
+                                              
+                                                 //
+    private void logSuccessAfterCommit(BankTransaction transaction, String operation, long startTime) {
+
+    Runnable logAction = () -> {
+
+        long durationMs = (System.nanoTime() - startTime) / 1_000_000;
+
+        log.info( "TRANSACTION_SUCCESS | transactionId={} | account={} | " +
+                "operation={} | result=SUCCESS | thread={} | durationMs={}",
+
+                transaction.getTransactionId(),
+
+             transaction.getRequestedSourceAccount() != null 
+             ? transaction.getRequestedSourceAccount():transaction.getRequestedDestinationAccount(), operation,
+                                                        Thread.currentThread().getName(), durationMs);
+            };
+
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        logAction.run();
+                    }
+
+                }
+        );
+
     }
+     else {
+
+        logAction.run();
+
+    }
+
+}
 }
