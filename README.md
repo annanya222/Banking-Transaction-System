@@ -1,6 +1,6 @@
 # Banking Transaction System
 
-A backend banking application developed using **Java 21, Spring Boot, Spring Data JPA, Hibernate, and MySQL** to manage customers, bank accounts, and financial transactions with transaction safety and data consistency.
+A backend banking application developed using **Java 21, Spring Boot, Spring Data JPA, Hibernate, and MySQL** to manage customers, bank accounts, and financial transactions while maintaining transaction safety, data consistency, and reliable failure tracking.
 
 ## Technologies Used
 
@@ -30,7 +30,11 @@ A backend banking application developed using **Java 21, Spring Boot, Spring Dat
 - Custom exception handling
 - Centralized exception handling using GlobalExceptionHandler
 - Structured transaction logging
-- Successful and failed transaction logging
+- Successful transaction audit recording
+- Independent recording of failed and rejected transactions
+- Separate transaction audit and failure management services
+- Failure recording using independent database transactions (`REQUIRES_NEW`)
+- Transaction execution time and thread information recording
 - Log file generation and rotation
 
 ## Current Progress
@@ -45,8 +49,11 @@ A backend banking application developed using **Java 21, Spring Boot, Spring Dat
 - Custom exception classes and centralized exception handling implemented.
 - Structured logging implemented using SLF4J and Logback.
 - Application logging configured for console and file output.
+- Transaction audit service implemented for successful transactions.
+- Failure recording service implemented for failed and rejected transactions.
+- Failure records configured to persist independently of the main transaction.
+- Successful and failed transaction records verified in MySQL.
 - API validation, exception handling, and transaction scenarios tested using Postman.
-- Maven tests executed successfully.
 
 ## Project Structure
 
@@ -84,6 +91,14 @@ APIs are tested using Postman to verify:
 - Account-not-found scenarios
 - Successful and failed transaction responses
 
+## Transaction Audit and Failure Management
+
+- Successful transactions are recorded in the `transaction_audit` table.
+- Failed and rejected transactions are stored in the `failed_transactions` table.
+- Failure recording uses `Propagation.REQUIRES_NEW` to preserve failure records even when the main transaction rolls back.
+- Audit records capture the transaction action, details, execution duration, and thread name.
+- SQL queries are used to verify successful transactions, audit records, and failure records.
+
 ## Logging and Exception Handling
 
 - Custom exceptions for different transaction failures.
@@ -92,9 +107,9 @@ APIs are tested using Postman to verify:
 - Transaction details, operation type, thread information, and execution duration recorded in logs.
 - Log files configured with size-based rotation and retention.
 
-## Testing
+## Remaining Work
 
-- Maven tests executed successfully.
-- Transaction scenarios tested using Postman.
-- Concurrent transaction scenarios tested to verify account balance consistency and prevent deadlocks.
-
+- Complete the remaining Maven test verification.
+- Complete duplicate transaction ID testing with different transaction details.
+- Complete performance testing using different worker-thread configurations.
+- Execute and document the required SQL reports and query analysis.
