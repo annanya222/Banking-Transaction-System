@@ -34,4 +34,10 @@ private String details;
 @Column(name = "created_at", updatable = false)
 private LocalDateTime createdAt;
 
+@Column(name = "thread_name", length = 100)
+private String threadName;
+
+@Column(name = "duration_ms")
+private Long durationMs;
+
 }

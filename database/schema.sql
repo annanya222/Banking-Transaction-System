@@ -71,23 +71,26 @@ CREATE TABLE transaction_audit (
     action VARCHAR(100) NOT NULL,
     details TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    thread_name VARCHAR(100),
+    duration_ms BIGINT,
 
     CONSTRAINT fk_audit_transaction
         FOREIGN KEY (transaction_id)
         REFERENCES bank_transactions(transaction_id)
 
-) ENGINE=InnoDB;
+) ENGINE=InnoDB;;
 
 
 CREATE TABLE failed_transactions (
     failure_id BIGINT AUTO_INCREMENT PRIMARY KEY,
     transaction_id VARCHAR(64) NOT NULL,
-    failure_category VARCHAR(50) NOT NULL,
-    failure_reason VARCHAR(255) NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    error_category VARCHAR(100) NOT NULL,
+    failure_reason VARCHAR(500) NOT NULL,
+    outcome VARCHAR(20) NOT NULL,
+    failed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT fk_failed_transaction
-        FOREIGN KEY (transaction_id)
-        REFERENCES bank_transactions(transaction_id)
+    INDEX idx_failed_transaction_id (transaction_id),
+    INDEX idx_failed_error_category (error_category),
+    INDEX idx_failed_at (failed_at)
 
 ) ENGINE=InnoDB;

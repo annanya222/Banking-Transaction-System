@@ -1,3 +1,4 @@
+
 package com.banking.system.entity;
 
 import jakarta.persistence.*;
@@ -16,22 +17,24 @@ import org.hibernate.annotations.CreationTimestamp;
 @NoArgsConstructor
 public class FailedTransaction {
 
-@Id
-@GeneratedValue(strategy = GenerationType.IDENTITY)
-@Column(name = "failure_id")
-private Long failureId;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "failure_id")
+    private Long failureId;
 
-@ManyToOne(fetch = FetchType.LAZY)
-@JoinColumn(name = "transaction_id", nullable = false)
-private BankTransaction transaction;
+    @Column(name = "transaction_id", nullable = false, length = 64)
+    private String transactionId;
 
-@Column(name = "failure_category", nullable = false, length = 50)
-private String failureCategory;
+    @Column(name = "error_category", nullable = false, length = 100)
+    private String errorCategory;
 
-@Column(name = "failure_reason", nullable = false, length = 255)
-private String failureReason;
+    @Column(name = "failure_reason", nullable = false, length = 500)
+    private String failureReason;
 
-@CreationTimestamp
-@Column(name = "created_at", updatable = false)
-private LocalDateTime createdAt;
+    @Column(name = "outcome", nullable = false, length = 20)
+    private String outcome;
+
+    @CreationTimestamp
+    @Column(name = "failed_at", updatable = false)
+    private LocalDateTime failedAt;
 }

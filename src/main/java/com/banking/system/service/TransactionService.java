@@ -37,11 +37,50 @@ private static final Logger log = LoggerFactory.getLogger(TransactionService.cla
 
     private final AccountRepository accountRepository;
     private final BankTransactionRepository transactionRepository;
+    private final FailureRecordingService failureRecordingService;
+    private final TransactionAuditService transactionAuditService;
 
-    public TransactionService(AccountRepository accountRepository,BankTransactionRepository transactionRepository) {
+    public TransactionService(AccountRepository accountRepository,BankTransactionRepository transactionRepository, 
+                                      FailureRecordingService failureRecordingService,TransactionAuditService transactionAuditService)
+     {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
+        this.failureRecordingService = failureRecordingService;
+        this.transactionAuditService = transactionAuditService;
     }
+                
+                                //
+
+
+  private void recordFailureSafely(TransactionRequest request, RuntimeException exception) {
+
+    String transactionId = request != null ? request.transactionId() : "UNKNOWN";
+
+    String errorCategory = exception.getClass().getSimpleName();
+
+    String outcome;
+
+    if (exception instanceof InvalidTransactionException || exception instanceof DuplicateTransactionException) {
+        outcome = "REJECTED";
+    } 
+    else {
+        outcome = "FAILED";
+    }
+
+    try {
+        failureRecordingService.recordFailure(transactionId, errorCategory, exception.getMessage(), outcome);
+
+    } catch (RuntimeException recordingException) {
+        
+        log.error(
+                "Could not persist failure record for transactionId={}",
+                transactionId,
+                recordingException
+        );
+    }
+}
+
+
         
     
                                         //
@@ -83,11 +122,14 @@ private static final Logger log = LoggerFactory.getLogger(TransactionService.cla
        transaction.setDestinationAccount(account);
        transaction.setStatus(TransactionStatus.SUCCESS);
        BankTransaction savedTransaction = transactionRepository.saveAndFlush(transaction);
+       transactionAuditService.recordSuccess(savedTransaction, startTime);
 
          logSuccessAfterCommit(savedTransaction, "DEPOSIT", startTime);
         return createResponse( savedTransaction, "Deposit successful");
            
          }catch (RuntimeException e) {
+
+            recordFailureSafely(request, e);
 
     log.error("TRANSACTION_FAILURE | transactionId={} | account={} | operation={} | reason={}",
 
@@ -152,12 +194,14 @@ private static final Logger log = LoggerFactory.getLogger(TransactionService.cla
                    transaction.setStatus(TransactionStatus.SUCCESS);
 
            BankTransaction savedTransaction =  transactionRepository.saveAndFlush(transaction);
+           transactionAuditService.recordSuccess(savedTransaction, startTime);
 
                   logSuccessAfterCommit(savedTransaction, "WITHDRAWAL", startTime);
                    return createResponse(savedTransaction, "Withdrawal successful");
 
     }catch (RuntimeException e) {
 
+        recordFailureSafely(request, e);
     log.error(
             "TRANSACTION_FAILURE | transactionId={} | account={} | operation={} | reason={}",
 
@@ -249,11 +293,13 @@ public TransactionResponse transfer(TransactionRequest request) {
           transaction.setStatus(TransactionStatus.SUCCESS);
 
          BankTransaction savedTransaction = transactionRepository.saveAndFlush(transaction);
+         transactionAuditService.recordSuccess(savedTransaction, startTime);
 
             logSuccessAfterCommit(savedTransaction, "TRANSFER", startTime);
             return createResponse(savedTransaction, "Transfer successful");
 }catch (RuntimeException e) {
-
+ 
+    recordFailureSafely(request, e);
     log.error(
             "TRANSACTION_FAILURE | transactionId={} | account={} | operation={} | reason={}",
 
