@@ -55,9 +55,7 @@ class TransactionPerformanceTest {
             String accountId = String.format("PERF_ACC_%03d", i);
 
             Account account = accountRepository.findById(accountId)
-                    .orElseThrow(() ->
-                            new IllegalStateException(
-                                    "Performance account not found: " + accountId)
+                    .orElseThrow(() -> new IllegalStateException("Performance account not found: " + accountId)
                     );
 
             if (!"ACTIVE".equalsIgnoreCase(account.getStatus())) {
@@ -84,7 +82,7 @@ class TransactionPerformanceTest {
 
         StringBuilder csv = new StringBuilder();
 
-        csv.append("Workers,Total,Success,Failed,ElapsedSeconds,TPS\n");
+        csv.append("Workers,Total,Success,Failed,ElapsedSeconds,TPS,SuccessfulTPS\n");
 
         try {
 
@@ -130,7 +128,7 @@ class TransactionPerformanceTest {
                 double elapsedSeconds = (endTime - startTime) / 1_000_000_000.0;
 
                 double tps = TOTAL_TRANSACTIONS / elapsedSeconds;
-
+                double successfulTps = successCount / elapsedSeconds;
                 System.out.println("Workers: " + workers);
                 System.out.println("Total: " + TOTAL_TRANSACTIONS);
                 System.out.println("Successful: " + successCount);
@@ -158,7 +156,8 @@ class TransactionPerformanceTest {
                         successCount,
                         failedCount,
                         elapsedSeconds,
-                        tps
+                        tps,
+                        successfulTps
                 ));
             }
 
