@@ -1,4 +1,4 @@
-# Day 13 – Performance Testing and Optimization Report
+# Banking Transaction System – Performance Testing Report
 
 ## 1. Objective
 
@@ -39,12 +39,12 @@ Each worker configuration was tested separately, using the same test-account sta
 
 | Workers | Total | Success | Failed | Execution Time (seconds) | Total TPS | Successful TPS |
 | ------: | ----: | ------: | -----: | -----------------------: | --------: | -------------: |
-| 1 | 50000 | 49500 | 500 | 329.925 | 151.55 | 150.03 |
-| 5 | 50000 | 49500 | 500 | 71.500 | 699.30 | 692.31 |
-| 10 | 50000 | 49500 | 500 | 67.192 | 744.14 | 736.69 |
-| 20 | 50000 | 49500 | 500 | 66.491 | 751.98 | 744.46 |
+| 1 | 50000 | 49500 | 500 | 298.111 | 167.72 | 166.05 |
+| 5 | 50000 | 49500 | 500 | 66.788 | 748.64 | 741.15 |
+| 10 | 50000 | 49500 | 500 | 66.430 | 752.67 | 745.15 |
+| 20 | 50000 | 49500 | 500 | 69.457 | 719.87 | 712.67 |
 
-The latest experiment completed successfully with Maven reporting BUILD SUCCESS and no test failures or errors.
+The latest experiment completed successfully as part of the Maven test run. Maven reported BUILD SUCCESS, with four tests and no failures or errors.
 
 ## 6. Performance Analysis
 
@@ -54,18 +54,20 @@ In the second experiment, the HikariCP maximum connection pool size was increase
 
 The 20-worker throughput improved from 252.20 TPS to 523.28 TPS between the first and second experiments, an improvement of approximately 107.5%.
 
-The third experiment was conducted with the same connection-pool size of 20. It produced the highest measured throughput across the three experiments.
+The third experiment was conducted with the same connection-pool size of 20 and produced the highest measured throughput across the three experiments.
 
 The latest experiment achieved:
 
-- Highest total throughput: 751.98 TPS.
-- Highest successful throughput: 744.46 TPS.
-- Best worker configuration: 20 workers.
-- Execution time for the 20-worker configuration: 66.491 seconds.
+- Highest total throughput: **752.67 TPS**.
+- Highest successful throughput: **745.15 TPS**.
+- Best-performing worker configuration: **10 workers**.
+- Execution time for the 10-worker configuration: **66.430 seconds**.
 
-The latest 20-worker result was approximately 43.7% higher than the previous 20-worker result of 523.28 TPS.
+The latest 20-worker result was approximately 37.6% higher than the previous 20-worker result of 523.28 TPS.
 
-The difference between the latest 10-worker and 20-worker results was relatively small. This suggests that increasing concurrency further may provide diminishing performance improvements.
+However, increasing the worker count from 10 to 20 in the latest experiment reduced throughput by approximately 4.4%.
+
+This suggests that increasing concurrency beyond a certain point does not necessarily improve performance.
 
 These results indicate that connection-pool configuration and worker concurrency can influence transaction-processing performance. Other possible factors include database locking, CPU utilization, disk I/O and transaction-processing overhead.
 
@@ -74,7 +76,8 @@ These results indicate that connection-pool configuration and worker concurrency
 The database verification checks showed:
 
 - 100 dedicated performance-test accounts were present.
-- All 100 performance-test accounts were restored to their expected starting balance of ₹100,000 after the latest completed benchmark.
+- No negative account balances were found during the database verification.
+- Some performance-test accounts had balances ₹10 higher than the expected starting balance of ₹100,000, indicating that not all test balances were restored exactly to their original values.
 - The successful transaction count and corresponding audit-record count matched in the database query.
 
 The database also contained records from earlier or interrupted benchmark attempts, so cumulative transaction counts were not treated as the counts for the individual completed benchmark runs.
@@ -90,7 +93,7 @@ During performance testing and subsequent database troubleshooting, the followin
 - During troubleshooting, several idle MySQL connections were found with open InnoDB transactions.
 - These stale connections were terminated after the Maven test had been stopped, and the active transaction check subsequently returned zero rows.
 
-An account-balance reset query initially failed with MySQL Error 2013 (Lost connection to MySQL server during query). After clearing the stale database connections, the account balances were successfully restored.
+An account-balance reset query initially failed with MySQL Error 2013 (Lost connection to MySQL server during query). After clearing the stale database connections, the account-balance reset operation could be performed.
 
 These observations identify database connection and transaction management as areas worth monitoring. The individual monitoring snapshots do not establish a definitive performance bottleneck.
 
@@ -102,7 +105,7 @@ Three experiments were conducted using different connection-pool settings and re
 
 The experiments demonstrated that increasing concurrency does not always result in proportional throughput improvements.
 
-Increasing the HikariCP connection pool size improved the 20-worker result substantially in the initial comparison. The latest experiment achieved the highest measured throughput of 751.98 TPS using 20 worker threads and a pool size of 20.
+Increasing the HikariCP connection pool size improved the 20-worker result substantially in the initial comparison. The latest experiment achieved the highest measured throughput of **752.67 TPS using 10 worker threads and a pool size of 20**.
 
 The experiments highlight the importance of database connection management, transaction handling, concurrency control and performance testing when developing a concurrent banking application.
 

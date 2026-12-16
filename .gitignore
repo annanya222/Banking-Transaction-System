@@ -37,3 +37,20 @@ src/main/resources/application.properties
 
 # Temporary diagnostic file
 cp.txt
+
+# Logs
+logs/
+*.log
+*.log.*
+
+# Local configuration and secrets
+.env
+application-local.properties
+
+# Temporary files
+*.tmp
+*.bak
+
+# Operating system files
+.DS_Store
+Thumbs.db

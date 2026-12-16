@@ -1,6 +1,6 @@
 # Banking Transaction System
 
-A backend banking application developed using **Java 21, Spring Boot, Spring Data JPA, Hibernate, and MySQL** to manage customers, bank accounts, and financial transactions while maintaining transaction safety, data consistency, and reliable failure tracking.
+A backend banking application built using **Java 21, Spring Boot, Spring Data JPA, Hibernate, and MySQL** to manage customers, bank accounts, and financial transactions with a focus on transaction safety, data consistency, concurrency control, and failure tracking.
 
 ## Technologies Used
 
@@ -14,60 +14,39 @@ A backend banking application developed using **Java 21, Spring Boot, Spring Dat
 - Postman
 - SLF4J and Logback
 
-## Features Implemented
+## Key Features
 
 - Customer creation and retrieval
 - Bank account creation and retrieval
 - Fetching accounts associated with a customer
-- Deposit transactions
-- Withdrawal transactions
-- Fund transfers between accounts
-- Account balance validation
-- Active account validation
-- Pessimistic locking for transaction safety
-- Transaction management using Spring transactions
-- Transaction idempotency and duplicate transaction prevention
-- Custom exception handling
-- Centralized exception handling using GlobalExceptionHandler
-- Structured transaction logging
+- Deposit, withdrawal, and fund transfer operations
+- Account balance and account status validation
+- Pessimistic locking for concurrent transaction safety
+- Transaction management using Spring's `@Transactional`
+- Idempotency to prevent duplicate transaction processing
+- Custom exceptions and centralized exception handling
 - Successful transaction audit recording
 - Independent recording of failed and rejected transactions
-- Separate transaction audit and failure management services
-- Failure recording using independent database transactions (`REQUIRES_NEW`)
-- Transaction execution time and thread information recording
-- Log file generation and rotation
+- Failure persistence using `Propagation.REQUIRES_NEW`
+- Structured transaction logging
+- Transaction execution time and thread information tracking
+- Log file generation, rotation, and retention
 
-## Current Progress
-
-- Database schema and entity classes implemented.
-- Repository interfaces created using Spring Data JPA.
-- Customer and Account DTOs, services, and REST controllers implemented.
-- Customer and Account API endpoints tested successfully using Postman.
-- Deposit, withdrawal, and transfer APIs implemented and tested.
-- Transaction idempotency implemented to prevent duplicate transactions.
-- Pessimistic locking implemented to maintain account balance consistency.
-- Custom exception classes and centralized exception handling implemented.
-- Structured logging implemented using SLF4J and Logback.
-- Application logging configured for console and file output.
-- Transaction audit service implemented for successful transactions.
-- Failure recording service implemented for failed and rejected transactions.
-- Failure records configured to persist independently of the main transaction.
-- Successful and failed transaction records verified in MySQL.
-- API validation, exception handling, and transaction scenarios tested using Postman.
-
-## Project Structure
+## Architecture
 
 The application follows a layered architecture:
 
-- **Entity:** Represents database tables.
-- **Repository:** Handles database operations using Spring Data JPA.
-- **DTO:** Manages request and response data.
-- **Service:** Contains business logic and transaction processing.
-- **Controller:** Exposes REST API endpoints.
-- **Exception:** Handles application exceptions.
-- **Enums:** Defines transaction types and statuses.
+| Layer | Responsibility |
+|---|---|
+| Entity | Represents database tables |
+| Repository | Handles database operations using Spring Data JPA |
+| DTO | Manages API request and response data |
+| Service | Contains business logic and transaction processing |
+| Controller | Exposes REST API endpoints |
+| Exception | Handles application exceptions |
+| Enums | Defines transaction types and statuses |
 
-## Database
+## Database Design
 
 The application uses MySQL with the following tables:
 
@@ -77,11 +56,28 @@ The application uses MySQL with the following tables:
 - `transaction_audit`
 - `failed_transactions`
 
+## Transaction Management and Failure Handling
+
+- Successful transactions are recorded in the `transaction_audit` table.
+- Failed and rejected transactions are stored in the `failed_transactions` table.
+- Failure recording uses `Propagation.REQUIRES_NEW` so that failure records can persist independently of the main transaction.
+- Pessimistic locking helps prevent conflicting concurrent updates to account balances.
+- Idempotency helps prevent duplicate transaction processing.
+- Transaction execution details, duration, and thread information are captured for monitoring and auditing.
+
+## Logging and Exception Handling
+
+- Custom exceptions for different transaction failure scenarios.
+- Centralized exception handling using `GlobalExceptionHandler`.
+- Structured logging using SLF4J and Logback.
+- Transaction operation, status, execution duration, and thread information recorded in logs.
+- Console and file-based logging.
+- Size-based log rotation and retention.
+
 ## API Testing
 
-APIs are tested using Postman to verify:
+REST APIs are tested using Postman for:
 
-- Request validation
 - Customer and account operations
 - Deposit, withdrawal, and transfer processing
 - Account balance updates
@@ -89,27 +85,66 @@ APIs are tested using Postman to verify:
 - Insufficient balance handling
 - Inactive account validation
 - Account-not-found scenarios
+- Request validation and exception handling
 - Successful and failed transaction responses
 
-## Transaction Audit and Failure Management
+## Performance Testing
 
-- Successful transactions are recorded in the `transaction_audit` table.
-- Failed and rejected transactions are stored in the `failed_transactions` table.
-- Failure recording uses `Propagation.REQUIRES_NEW` to preserve failure records even when the main transaction rolls back.
-- Audit records capture the transaction action, details, execution duration, and thread name.
-- SQL queries are used to verify successful transactions, audit records, and failure records.
+Performance testing was implemented using a multithreaded benchmark with **50,000 transaction requests per worker configuration**.
 
-## Logging and Exception Handling
+The benchmark was executed with different worker-thread configurations while using a HikariCP connection pool size of 20.
 
-- Custom exceptions for different transaction failures.
-- Centralized exception handling using Spring Boot.
-- Structured logs for successful and failed transactions.
-- Transaction details, operation type, thread information, and execution duration recorded in logs.
-- Log files configured with size-based rotation and retention.
+### Latest Benchmark Results
+
+| Worker Threads | Total Requests | Successful | Failed | Elapsed Time (Seconds) | Throughput (TPS) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 50,000 | 49,500 | 500 | 298.111 | 167.72 |
+| 5 | 50,000 | 49,500 | 500 | 66.788 | 748.64 |
+| 10 | 50,000 | 49,500 | 500 | 66.430 | 752.67 |
+| 20 | 50,000 | 49,500 | 500 | 69.457 | 719.87 |
+
+**Key observations:**
+
+- The highest measured throughput was **752.67 transactions per second** with 10 worker threads.
+- Throughput increased significantly when moving from a single worker to concurrent execution.
+- Increasing workers from 10 to 20 resulted in a decrease in measured throughput.
+- Each configuration processed 49,500 successful requests and 500 failed requests.
+- Account balances were checked after testing to verify that no account had a negative balance.
+
+Detailed benchmark results are available in `PERFORMANCE_REPORT.md` and `performance-results.csv`.
+
+## Current Project Status
+
+- Database schema and entity classes implemented.
+- Repository interfaces created using Spring Data JPA.
+- Customer and Account REST APIs implemented and tested.
+- Deposit, withdrawal, and transfer APIs implemented and tested.
+- Transaction validation and exception handling implemented.
+- Pessimistic locking and transaction management implemented.
+- Transaction idempotency implemented.
+- Successful transaction audit and independent failure recording implemented.
+- Structured logging and log rotation configured.
+- Transaction scenarios and database records verified.
+- Multithreaded performance testing completed.
+- Performance results documented and benchmark data exported to CSV.
 
 ## Remaining Work
 
-- Complete the remaining Maven test verification.
 - Complete duplicate transaction ID testing with different transaction details.
-- Complete performance testing using different worker-thread configurations.
-- Execute and document the required SQL reports and query analysis.
+- Execute and document the remaining SQL reports and query analysis.
+
+## Repository Files
+
+### Documentation
+- `PERFORMANCE_REPORT.md` – Detailed performance testing report.
+- `performance-results.csv` – Benchmark results.
+- `docs/architecture.md` – Application architecture.
+- `docs/er-diagram.md` – Database entity relationship diagram.
+- `docs/design-note.md` – Technical design decisions.
+- `docs/sample-logs.txt` – Sample structured log entries.
+
+### Database Scripts
+- `database/schema.sql`
+- `database/seed-data.sql`
+- `database/indexes.sql`
+- `database/reports.sql`

@@ -1,0 +1,18 @@
+SAMPLE APPLICATION LOGS
+=======================
+
+1. Successful Transaction
+
+INFO  TRANSACTION_SUCCESS | transactionId=TXN1001 | account=ACC1001 | operation=DEPOSIT | result=SUCCESS | thread=http-nio-8080-exec-1 | durationMs=45
+
+2. Failed Transaction
+
+ERROR TRANSACTION_FAILURE | transactionId=TXN1002 | account=ACC1001 | operation=WITHDRAWAL | reason=Insufficient account balance
+
+3. Successful Withdrawal
+
+INFO  TRANSACTION_SUCCESS | transactionId=TXN1003 | account=ACC1001 | operation=WITHDRAWAL | result=SUCCESS | thread=http-nio-8080-exec-2 | durationMs=38
+
+4. Successful Transfer
+
+INFO  TRANSACTION_SUCCESS | transactionId=TXN1004 | account=ACC1001 | operation=TRANSFER | result=SUCCESS | thread=http-nio-8080-exec-3 | durationMs=52
