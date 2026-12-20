@@ -25,6 +25,12 @@ public class FailedTransaction {
     @Column(name = "transaction_id", nullable = false, length = 64)
     private String transactionId;
 
+    @Column(name = "source_account_id", length = 30)
+     private String sourceAccountId;
+
+    @Column(name = "destination_account_id", length = 30)
+     private String destinationAccountId;
+
     @Column(name = "error_category", nullable = false, length = 100)
     private String errorCategory;
 
@@ -37,4 +43,5 @@ public class FailedTransaction {
     @CreationTimestamp
     @Column(name = "failed_at", updatable = false)
     private LocalDateTime failedAt;
+
 }

@@ -2,56 +2,148 @@
 
 ## Multi-Threaded Banking Transaction Processing System
 
-The application follows a layered architecture based on Spring Boot.
+The Banking Transaction System follows a layered architecture built using Spring Boot, Spring Data JPA, Hibernate, Spring Security, and MySQL.
 
-### 1. Architecture Diagram
+The architecture separates API handling, authentication, business logic, database operations, and transaction monitoring to improve maintainability, security, and data consistency.
+
+## 1. Architecture Diagram
 
 ```mermaid
 flowchart TD
-    A[Client / Postman / Frontend] --> B[REST Controllers]
+    A[Client / Postman / Frontend] --> B[Spring Security and JWT Filter]
+    B --> C[REST Controllers]
 
-    B --> C[Customer Service]
-    B --> D[Account Service]
-    B --> E[Transaction Service]
+    C --> D[Customer Service]
+    C --> E[Account Service]
+    C --> F[Transaction Service]
+    C --> G[Authentication Service]
+    C --> H[Dashboard Service]
 
-    C --> F[Customer Repository]
-    D --> G[Account Repository]
+    D --> I[Customer Repository]
+    E --> J[Account Repository]
 
-    E --> G
-    E --> H[Bank Transaction Repository]
-    E --> I[Transaction Audit Service]
-    E --> J[Failure Recording Service]
+    F --> K[Transaction Execution Service]
+    F --> L[Transaction Validation and Idempotency]
 
-    I --> K[Transaction Audit Repository]
-    J --> L[Failed Transaction Repository]
+    K --> J
+    K --> M[Bank Transaction Repository]
+    K --> N[Transaction Audit Service]
+    K --> O[Failure Recording Service]
 
-    F --> M[(MySQL Database)]
-    G --> M
+    N --> P[Transaction Audit Repository]
+    O --> Q[Failed Transaction Repository]
+
+    G --> R[User Repository]
+    H --> I
+    H --> J
     H --> M
-    K --> M
-    L --> M
+
+    I --> S[(MySQL Database)]
+    J --> S
+    M --> S
+    P --> S
+    Q --> S
+    R --> S
 ```
 
-### 2. Architecture Components
+## 2. Architecture Components
 
-- **Client:** Sends HTTP requests through Postman or the application frontend.
-- **Controller Layer:** Receives REST API requests and sends them to the appropriate services.
-- **Service Layer:** Contains the business logic for customer, account and transaction operations.
-- **Repository Layer:** Uses Spring Data JPA to communicate with the database.
-- **Entity Layer:** Represents database tables such as customers, accounts and transactions.
-- **Exception Layer:** Handles application errors through custom exceptions and a global exception handler.
-- **Database:** MySQL stores customer details, account balances, transactions, audit records and failed transaction records.
+### Client Layer
+- Sends HTTP requests through Postman or a frontend application.
+- Receives API responses in JSON format.
+- Uses JWT authentication for protected endpoints.
 
-### 3. Transaction Processing
+### Security Layer
+- Spring Security manages authentication and authorization.
+- JWT tokens are validated by a custom JWT filter.
+- Role-based access control restricts administrative endpoints.
+- Customer ownership checks prevent unauthorized access to other customers' data.
 
-Deposit, withdrawal and transfer operations are handled by the Transaction Service.
+### Controller Layer
+- Exposes REST API endpoints.
+- Accepts and validates incoming requests.
+- Delegates business operations to the appropriate services.
+- Returns structured HTTP responses.
 
-The service manages transaction boundaries, account locking, validation, balance updates and transaction records.
+### Service Layer
 
-Successful transactions generate audit records. Failed or rejected attempts are recorded through the Failure Recording Service.
+Contains the application's business logic.
 
-### 4. Concurrency Control
+- **Customer Service:** Handles customer creation, retrieval, and updates.
+- **Account Service:** Manages bank accounts, balances, and account status.
+- **Transaction Service:** Coordinates transaction validation, ownership checks, and idempotency.
+- **Transaction Execution Service:** Executes deposits, withdrawals, and transfers within transactional boundaries.
+- **Authentication Service:** Handles user registration, login, and authentication details.
+- **Dashboard Service:** Provides customer account summaries and transaction statistics.
+- **Transaction Audit Service:** Records successful transaction execution.
+- **Failure Recording Service:** Independently records failed and rejected transactions.
+
+### Repository Layer
+- Uses Spring Data JPA for database operations.
+- Provides CRUD operations and custom database queries.
+- Uses pessimistic locking when accessing accounts during transaction execution.
+
+### Entity and DTO Layers
+- **Entity:** Represents database tables and their relationships.
+- **DTO:** Defines structured API request and response objects, separating external API data from internal entities.
+
+### Exception Layer
+- Contains custom exceptions for transaction and account-related errors.
+- Uses `GlobalExceptionHandler` for centralized exception handling.
+- Returns structured error responses through `ApiErrorResponse`.
+
+### Database Layer
+MySQL stores customer information, user credentials, account balances, transaction records, audit information, and failure records.
+
+## 3. Transaction Processing
+
+Deposit, withdrawal, and transfer operations are coordinated by the Transaction Service and executed by the Transaction Execution Service.
+
+The transaction processing flow includes:
+
+1. Validate the transaction request.
+2. Verify customer ownership and account details.
+3. Check whether the transaction ID has already been processed.
+4. Create a transaction record with an initial processing status.
+5. Acquire the required account locks.
+6. Validate account status and available balance.
+7. Update account balances.
+8. Mark the transaction as successful.
+9. Record the successful operation in the transaction audit table.
+
+If an operation fails, the main transaction is rolled back where applicable, and the Failure Recording Service persists the failure independently using `Propagation.REQUIRES_NEW`.
+
+## 4. Concurrency Control
 
 The system uses pessimistic locking to protect account balances during concurrent transaction processing.
 
-Spring transaction management ensures that related database updates are handled atomically.
+- Account rows are locked during transaction execution.
+- Transfer operations acquire account locks in a consistent order to reduce deadlock risk.
+- Spring's `@Transactional` ensures that related database changes are committed or rolled back together.
+- Idempotency prevents duplicate requests from processing the same transaction more than once.
+
+## 5. Security Architecture
+
+The application uses JWT-based authentication with Spring Security.
+
+- Users authenticate through registration and login endpoints.
+- A JWT token is returned after successful authentication.
+- Protected requests are validated through the JWT filter.
+- Customer and administrator roles have different access permissions.
+- Customer ownership validation protects account and transaction data.
+
+## 6. Testing and Performance Architecture
+
+The project uses automated tests with JUnit 5, Mockito, Spring Boot Test, and MockMvc.
+
+Testing covers service operations, validation, authentication, authorization, idempotency, transaction auditing, failure recording, and concurrent transaction processing.
+
+Performance testing uses a separate MySQL database and a multithreaded benchmark to measure:
+
+- Transaction throughput (TPS).
+- Average, p95, and p99 latency.
+- CPU and heap memory usage.
+- HikariCP database connection usage.
+- Transaction and audit record consistency.
+
+Performance tests are separated from the regular Maven test suite.

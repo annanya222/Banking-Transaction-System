@@ -26,8 +26,9 @@ private Customer customer;
 @Column(nullable = false, precision = 19, scale = 2)
 private BigDecimal balance = BigDecimal.ZERO;
 
+@Enumerated(EnumType.STRING)
 @Column(nullable = false, length = 20)
-private String status = "ACTIVE";
+private AccountStatus status = AccountStatus.ACTIVE;
 
 @CreationTimestamp
 @Column(name = "created_at", updatable = false)

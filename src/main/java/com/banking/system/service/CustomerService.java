@@ -1,5 +1,5 @@
 package com.banking.system.service;
-
+import java.util.List;
 import com.banking.system.dto.CustomerRequest;
 import com.banking.system.dto.CustomerResponse;
 import com.banking.system.entity.Customer;
@@ -55,8 +55,75 @@ public class CustomerService {
                 HttpStatus.NOT_FOUND, "Customer not found"
             ));
 
+            if (!customer.getIsActive()) {
+                throw new ResponseStatusException(
+            HttpStatus.NOT_FOUND, "Customer not found");
+            }
+
         return toResponse(customer);
     }
+
+
+    public List<CustomerResponse> getAllCustomers() {
+    return customerRepository.findAll()
+            .stream()
+            .filter(customer -> Boolean.TRUE.equals(customer.getIsActive()))
+            .map(this::toResponse)
+            .toList();
+    }
+
+
+    @Transactional
+public CustomerResponse updateCustomer(Long customerId, CustomerRequest request) {
+
+    Customer customer = customerRepository.findById(customerId)
+            .orElseThrow(() -> new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Customer not found"));
+
+    if (!customer.getIsActive()) {
+    throw new ResponseStatusException(
+            HttpStatus.CONFLICT, "Cannot update a deactivated customer");
+}
+
+    if (customerRepository.existsByEmailAndCustomerIdNot(
+            request.email(), customerId)) {
+        throw new ResponseStatusException(
+                HttpStatus.CONFLICT, "Email already exists");
+    }
+
+    if (customerRepository.existsByPhoneAndCustomerIdNot(
+            request.phone(), customerId)) {
+        throw new ResponseStatusException(
+                HttpStatus.CONFLICT, "Phone number already exists");
+    }
+
+    customer.setFullName(request.fullName());
+    customer.setEmail(request.email());
+    customer.setPhone(request.phone());
+
+    Customer updatedCustomer = customerRepository.save(customer);
+
+    return toResponse(updatedCustomer);
+}
+
+
+
+@Transactional
+public void deactivateCustomer(Long customerId) {
+
+    Customer customer = customerRepository.findById(customerId)
+            .orElseThrow(() -> new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Customer not found"));
+
+    if (!customer.getIsActive()) {
+        throw new ResponseStatusException(
+                HttpStatus.CONFLICT, "Customer is already deactivated");
+    }
+
+    customer.setIsActive(false);
+
+    customerRepository.save(customer);
+}
 
 
 

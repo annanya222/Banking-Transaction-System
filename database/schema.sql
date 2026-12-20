@@ -9,6 +9,24 @@ CREATE TABLE customers (
 ) ENGINE=InnoDB;
 
 
+
+CREATE TABLE users (
+    user_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'CUSTOMER',
+    customer_id BIGINT UNIQUE,
+
+    CONSTRAINT fk_user_customer
+        FOREIGN KEY (customer_id)
+        REFERENCES customers(customer_id),
+
+    CONSTRAINT chk_user_role
+        CHECK (role IN ('ADMIN', 'CUSTOMER'))
+
+) ENGINE=InnoDB;
+
+
 CREATE TABLE accounts (
     account_id VARCHAR(30) PRIMARY KEY,
     customer_id BIGINT NOT NULL,
@@ -78,12 +96,14 @@ CREATE TABLE transaction_audit (
         FOREIGN KEY (transaction_id)
         REFERENCES bank_transactions(transaction_id)
 
-) ENGINE=InnoDB;;
+) ENGINE=InnoDB;
 
 
 CREATE TABLE failed_transactions (
     failure_id BIGINT AUTO_INCREMENT PRIMARY KEY,
     transaction_id VARCHAR(64) NOT NULL,
+    source_account_id VARCHAR(30),
+    destination_account_id VARCHAR(30),
     error_category VARCHAR(100) NOT NULL,
     failure_reason VARCHAR(500) NOT NULL,
     outcome VARCHAR(20) NOT NULL,

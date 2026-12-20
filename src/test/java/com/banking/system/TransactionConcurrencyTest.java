@@ -6,7 +6,7 @@ import com.banking.system.entity.Account;
 import com.banking.system.enums.TransactionType;
 import com.banking.system.repository.AccountRepository;
 import com.banking.system.repository.BankTransactionRepository;
-import com.banking.system.service.TransactionService;
+import com.banking.system.service.TransactionExecutionService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,15 +19,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.*;
 import com.banking.system.exception.InsufficientBalanceException;
 
 @SpringBootTest
+@ActiveProfiles("test")
 class TransactionConcurrencyTest {
 
     @Autowired
-    private TransactionService transactionService;
+    private TransactionExecutionService transactionService;
 
     @Autowired
     private AccountRepository accountRepository;
@@ -254,4 +256,256 @@ void simultaneousOppositeTransfersShouldCompleteSuccessfully()
     }
 }
 
+
+
+@Test
+void simultaneousDuplicateDepositsShouldCreditAccountOnlyOnce()
+        throws Exception {
+
+    String accountId = "ACC1001";
+    String transactionId = "CONC-DUPLICATE-" + UUID.randomUUID();
+
+    BigDecimal depositAmount = new BigDecimal("1000.00");
+
+    Account account = accountRepository.findById(accountId)
+            .orElseThrow();
+
+    BigDecimal originalBalance = account.getBalance();
+
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch start = new CountDownLatch(1);
+
+    try {
+        Future<Boolean> threadA = executor.submit(() -> {
+            ready.countDown();
+            start.await();
+
+            try {
+                transactionService.deposit(
+                        new TransactionRequest(
+                                transactionId,
+                                TransactionType.DEPOSIT,
+                                depositAmount,
+                                null,
+                                accountId
+                        )
+                );
+                return true;
+            } catch (RuntimeException exception) {
+                return false;
+            }
+        });
+
+        Future<Boolean> threadB = executor.submit(() -> {
+            ready.countDown();
+            start.await();
+
+            try {
+                transactionService.deposit(
+                        new TransactionRequest(
+                                transactionId,
+                                TransactionType.DEPOSIT,
+                                depositAmount,
+                                null,
+                                accountId
+                        )
+                );
+                return true;
+            } catch (RuntimeException exception) {
+                return false;
+            }
+        });
+
+        assertTrue(ready.await(10, TimeUnit.SECONDS));
+
+        start.countDown();
+
+        boolean resultA = threadA.get(30, TimeUnit.SECONDS);
+        boolean resultB = threadB.get(30, TimeUnit.SECONDS);
+
+        Account updatedAccount = accountRepository.findById(accountId)
+                .orElseThrow();
+
+        BigDecimal expectedBalance =
+                originalBalance.add(depositAmount);
+
+        assertEquals(
+                0,
+                expectedBalance.compareTo(updatedAccount.getBalance()),
+                "Account should be credited exactly once"
+        );
+
+        assertTrue(
+                transactionRepository.existsById(transactionId),
+                "Transaction record should exist"
+        );
+
+        System.out.println("Thread A result: " + resultA);
+        System.out.println("Thread B result: " + resultB);
+        System.out.println("Final balance: " + updatedAccount.getBalance());
+
+    } finally {
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS));
+
+        Account restoreAccount = accountRepository.findById(accountId)
+                .orElseThrow();
+
+        restoreAccount.setBalance(originalBalance);
+        accountRepository.saveAndFlush(restoreAccount);
+    }
+}
+
+
+
+
+@Test
+void simultaneousTransfersShouldNeverMakeBalanceNegative()
+        throws Exception {
+
+    String sourceAccount = "ACC1001";
+    String destinationAccount = "ACC1002";
+
+    BigDecimal startingBalance = new BigDecimal("1000.00");
+
+    String transactionA = "CONC-TRANSFER-700-" + UUID.randomUUID();
+    String transactionB = "CONC-TRANSFER-500-" + UUID.randomUUID();
+
+    Account source = accountRepository.findById(sourceAccount)
+            .orElseThrow();
+
+    Account destination = accountRepository.findById(destinationAccount)
+            .orElseThrow();
+
+    BigDecimal originalSourceBalance = source.getBalance();
+    BigDecimal originalDestinationBalance = destination.getBalance();
+
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch start = new CountDownLatch(1);
+
+    try {
+        // Set the source account to ₹1000.
+        source.setBalance(startingBalance);
+        accountRepository.saveAndFlush(source);
+
+        Future<Boolean> threadA = executor.submit(() -> {
+            ready.countDown();
+            start.await();
+
+            try {
+                transactionService.transfer(
+                        new TransactionRequest(
+                                transactionA,
+                                TransactionType.TRANSFER,
+                                new BigDecimal("700.00"),
+                                sourceAccount,
+                                destinationAccount
+                        )
+                );
+                return true;
+
+            } catch (InsufficientBalanceException exception) {
+                return false;
+            }
+        });
+
+        Future<Boolean> threadB = executor.submit(() -> {
+            ready.countDown();
+            start.await();
+
+            try {
+                transactionService.transfer(
+                        new TransactionRequest(
+                                transactionB,
+                                TransactionType.TRANSFER,
+                                new BigDecimal("500.00"),
+                                sourceAccount,
+                                destinationAccount
+                        )
+                );
+                return true;
+
+            } catch (InsufficientBalanceException exception) {
+                return false;
+            }
+        });
+
+        assertTrue(ready.await(10, TimeUnit.SECONDS));
+
+        // Start both transfers simultaneously.
+        start.countDown();
+
+        boolean resultA = threadA.get(30, TimeUnit.SECONDS);
+        boolean resultB = threadB.get(30, TimeUnit.SECONDS);
+
+        // Exactly one transfer should succeed.
+        int successfulTransfers =
+                (resultA ? 1 : 0) + (resultB ? 1 : 0);
+
+        assertEquals(1, successfulTransfers);
+
+        Account updatedSource = accountRepository.findById(sourceAccount)
+                .orElseThrow();
+
+        Account updatedDestination =
+                accountRepository.findById(destinationAccount)
+                        .orElseThrow();
+
+        BigDecimal finalSourceBalance = updatedSource.getBalance();
+
+        // Source balance must never become negative.
+        assertTrue(
+                finalSourceBalance.compareTo(BigDecimal.ZERO) >= 0,
+                "Source account balance must never be negative"
+        );
+
+        // The remaining balance must be either ₹300 or ₹500.
+        assertTrue(
+                finalSourceBalance.compareTo(new BigDecimal("300.00")) == 0
+                        || finalSourceBalance.compareTo(new BigDecimal("500.00")) == 0,
+                "Unexpected source balance: " + finalSourceBalance
+        );
+
+        // Total money across both accounts must remain unchanged.
+        BigDecimal totalBalance =
+                finalSourceBalance.add(updatedDestination.getBalance());
+
+        BigDecimal expectedTotal =
+                startingBalance.add(originalDestinationBalance);
+
+        assertEquals(
+                0,
+                expectedTotal.compareTo(totalBalance),
+                "Total balance must remain unchanged after transfers"
+        );
+
+        System.out.println("Transfer A success: " + resultA);
+        System.out.println("Transfer B success: " + resultB);
+        System.out.println("Final source balance: " + finalSourceBalance);
+        System.out.println("Final destination balance: "
+                + updatedDestination.getBalance());
+
+    } finally {
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS));
+
+        Account restoreSource = accountRepository.findById(sourceAccount)
+                .orElseThrow();
+
+        Account restoreDestination =
+                accountRepository.findById(destinationAccount)
+                        .orElseThrow();
+
+        restoreSource.setBalance(originalSourceBalance);
+        restoreDestination.setBalance(originalDestinationBalance);
+
+        accountRepository.saveAllAndFlush(
+                java.util.List.of(restoreSource, restoreDestination)
+        );
+    }
+}
 }

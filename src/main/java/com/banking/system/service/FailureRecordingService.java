@@ -19,11 +19,14 @@ public class FailureRecordingService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW) 
-    public void recordFailure(String transactionId, String errorCategory, String failureReason, String outcome) {
+    public void recordFailure(String transactionId,String sourceAccountId, String destinationAccountId,String errorCategory,String failureReason,
+        String outcome) {
 
         FailedTransaction failure = new FailedTransaction();
 
         failure.setTransactionId(transactionId != null ? transactionId : "UNKNOWN");
+        failure.setSourceAccountId(sourceAccountId);
+        failure.setDestinationAccountId(destinationAccountId);
 
         failure.setErrorCategory(errorCategory);
 

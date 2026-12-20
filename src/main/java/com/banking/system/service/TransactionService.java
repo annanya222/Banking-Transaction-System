@@ -1,58 +1,56 @@
-
 package com.banking.system.service;
 
 import com.banking.system.dto.TransactionRequest;
 import com.banking.system.dto.TransactionResponse;
-
 import com.banking.system.entity.Account;
 import com.banking.system.entity.BankTransaction;
-
-import com.banking.system.enums.TransactionStatus;
 import com.banking.system.enums.TransactionType;
-
-import com.banking.system.repository.AccountRepository;
 import com.banking.system.repository.BankTransactionRepository;
-
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-
-import com.banking.system.exception.AccountNotFoundException;
-import com.banking.system.exception.AccountInactiveException;
-import com.banking.system.exception.InsufficientBalanceException;
 import com.banking.system.exception.InvalidTransactionException;
 import com.banking.system.exception.DuplicateTransactionException;
-
+import org.springframework.dao.DataIntegrityViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import com.banking.system.enums.TransactionStatus;
+import com.banking.system.repository.UserRepository;
+import com.banking.system.repository.AccountRepository;
+import com.banking.system.entity.User;
+import org.springframework.security.access.AccessDeniedException;
+
 
 @Service
 public class TransactionService {
 
 private static final Logger log = LoggerFactory.getLogger(TransactionService.class);
-
-    private final AccountRepository accountRepository;
     private final BankTransactionRepository transactionRepository;
     private final FailureRecordingService failureRecordingService;
-    private final TransactionAuditService transactionAuditService;
+    private final TransactionExecutionService transactionExecutionService;
+    private final UserRepository userRepository;
+    private final AccountRepository accountRepository;
 
-    public TransactionService(AccountRepository accountRepository,BankTransactionRepository transactionRepository, 
-                                      FailureRecordingService failureRecordingService,TransactionAuditService transactionAuditService)
-     {
-        this.accountRepository = accountRepository;
-        this.transactionRepository = transactionRepository;
-        this.failureRecordingService = failureRecordingService;
-        this.transactionAuditService = transactionAuditService;
-    }
-                
-                                //
+   public TransactionService(
+        BankTransactionRepository transactionRepository,
+        FailureRecordingService failureRecordingService,
+        TransactionExecutionService transactionExecutionService,
+        UserRepository userRepository,
+        AccountRepository accountRepository) {
+
+    this.transactionRepository = transactionRepository;
+    this.failureRecordingService = failureRecordingService;
+    this.transactionExecutionService = transactionExecutionService;
+    this.userRepository = userRepository;
+    this.accountRepository = accountRepository;
+}
 
 
-  private void recordFailureSafely(TransactionRequest request, RuntimeException exception) {
+private void recordFailureSafely(TransactionRequest request, RuntimeException exception) {
 
     String transactionId = request != null ? request.transactionId() : "UNKNOWN";
 
@@ -68,255 +66,208 @@ private static final Logger log = LoggerFactory.getLogger(TransactionService.cla
     }
 
     try {
-        failureRecordingService.recordFailure(transactionId, errorCategory, exception.getMessage(), outcome);
+        failureRecordingService.recordFailure(
+        transactionId,
+        request != null ? request.sourceAccount() : null,
+        request != null ? request.destinationAccount() : null,
+        errorCategory,
+        exception.getMessage(),
+        outcome
+);
 
     } catch (RuntimeException recordingException) {
         
         log.error(
-                "Could not persist failure record for transactionId={}",
-                transactionId,
-                recordingException
-        );
+        "FAILURE_RECORDING_ERROR | transactionId={} | errorCategory={}",
+        transactionId,
+        recordingException.getClass().getSimpleName()
+         );
     }
 }
+
+
+
 
 
         
     
                                         //
-    @Transactional
-    public TransactionResponse deposit(TransactionRequest request) {
-                
-                  long startTime = System.nanoTime();
-            
-            try{
-         validateRequest(request, TransactionType.DEPOSIT);
+    public TransactionResponse deposit(TransactionRequest request, String email){
+
+    try {
+        validateRequest(request, TransactionType.DEPOSIT);
+        validateTransactionOwnership(request, email);
 
         TransactionResponse existing = getExistingTransaction(request, TransactionType.DEPOSIT);
 
-                     if (existing != null) {
-                           return existing;
-                               }
-
-    BankTransaction transaction = reserveTransaction(request, TransactionType.DEPOSIT);
-
-
-        if (request.destinationAccount() == null || request.destinationAccount().isBlank()) {
-          throw new InvalidTransactionException("Destination account is required for deposit");
+        if (existing != null) {
+            return existing;
         }
 
-        Account account = accountRepository
-                .findByAccountIdForUpdate(request.destinationAccount())
-                .orElseThrow(() -> new AccountNotFoundException(
-        "Destination account not found: " + request.destinationAccount()
-));
+        try {
+    return transactionExecutionService.deposit(request);
 
-        validateActiveAccount(account);
+          } catch (DataIntegrityViolationException e) {
 
-        BigDecimal newBalance = account.getBalance().add(request.amount()); 
+          TransactionResponse existingTransaction = getExistingTransaction(request, TransactionType.DEPOSIT);
 
-        account.setBalance(newBalance);
-
-        accountRepository.save(account);
-
-       transaction.setDestinationAccount(account);
-       transaction.setStatus(TransactionStatus.SUCCESS);
-       BankTransaction savedTransaction = transactionRepository.saveAndFlush(transaction);
-       transactionAuditService.recordSuccess(savedTransaction, startTime);
-
-         logSuccessAfterCommit(savedTransaction, "DEPOSIT", startTime);
-        return createResponse( savedTransaction, "Deposit successful");
-           
-         }catch (RuntimeException e) {
-
-            recordFailureSafely(request, e);
-
-    log.error("TRANSACTION_FAILURE | transactionId={} | account={} | operation={} | reason={}",
-
-            request != null ? request.transactionId() : null,
-
-            request != null ? request.destinationAccount() : null,
-
-            "DEPOSIT",
-
-            e.getMessage(),
-
-            e
-    );
+           if (existingTransaction != null) {
+                 return existingTransaction;
+                       }
 
     throw e;
 }
+
+    } catch (RuntimeException e) {
+
+        recordFailureSafely(request, e);
+
+       log.error(
+        "TRANSACTION_FAILURE | transactionId={} | operation={} | errorCategory={}",
+        request != null ? request.transactionId() : "UNKNOWN",
+        "DEPOSIT",
+        e.getClass().getSimpleName()
+);
+
+        throw e;
     }
+}
 
 
                                   //
 
-    @Transactional
-    public TransactionResponse withdraw(TransactionRequest request) {
-          long startTime = System.nanoTime();
-
-          try{
+    public TransactionResponse withdraw(TransactionRequest request, String email){
+    try {
         validateRequest(request, TransactionType.WITHDRAWAL);
+        validateTransactionOwnership(request, email);
 
         TransactionResponse existing = getExistingTransaction(request, TransactionType.WITHDRAWAL);
-                        
-                        if (existing != null) { 
-                              return existing;
-                                   }
 
-           BankTransaction transaction = reserveTransaction(request, TransactionType.WITHDRAWAL);
-
-        if (request.sourceAccount() == null || request.sourceAccount().isBlank()) {
-           throw new InvalidTransactionException("Source account is required for withdrawal");
+        if (existing != null) {
+            return existing;
         }
 
-        Account account = accountRepository.findByAccountIdForUpdate(request.sourceAccount())
-                .orElseThrow(() -> new AccountNotFoundException(
-        "Source account not found: " + request.sourceAccount()
-));
+        try {
+    return transactionExecutionService.withdraw(request);
 
-        validateActiveAccount(account);
+} catch (DataIntegrityViolationException e) {
 
-        if (account.getBalance().compareTo(request.amount()) < 0) 
-        {
-            throw new InsufficientBalanceException("Insufficient account balance");
-        }
+    TransactionResponse existingTransaction = getExistingTransaction(request, TransactionType.WITHDRAWAL);
 
-        BigDecimal newBalance = account.getBalance().subtract(request.amount());
-
-        account.setBalance(newBalance);
-
-        accountRepository.save(account);
-
-       
-
-                   transaction.setSourceAccount(account);
-                   transaction.setStatus(TransactionStatus.SUCCESS);
-
-           BankTransaction savedTransaction =  transactionRepository.saveAndFlush(transaction);
-           transactionAuditService.recordSuccess(savedTransaction, startTime);
-
-                  logSuccessAfterCommit(savedTransaction, "WITHDRAWAL", startTime);
-                   return createResponse(savedTransaction, "Withdrawal successful");
-
-    }catch (RuntimeException e) {
-
-        recordFailureSafely(request, e);
-    log.error(
-            "TRANSACTION_FAILURE | transactionId={} | account={} | operation={} | reason={}",
-
-            request != null ? request.transactionId() : null,
-
-            request != null ? request.sourceAccount() : null,
-
-            "WITHDRAWAL",
-
-            e.getMessage(),
-
-            e
-    );
+    if (existingTransaction != null) {
+        return existingTransaction;
+    }
 
     throw e;
 }
-    }
 
+    } catch (RuntimeException e) {
+
+        recordFailureSafely(request, e);
+
+       log.error(
+        "TRANSACTION_FAILURE | transactionId={} | operation={} | errorCategory={}",
+        request != null ? request.transactionId() : "UNKNOWN",
+        "WITHDRAWAL",
+        e.getClass().getSimpleName()
+);
+        throw e;
+    }
+}
 
                             //
 
-@Transactional
-public TransactionResponse transfer(TransactionRequest request) {
+public TransactionResponse transfer(TransactionRequest request, String email){
 
-     long startTime = System.nanoTime();
-     try{
-    validateRequest(request, TransactionType.TRANSFER);
+    try {
+        validateRequest(request, TransactionType.TRANSFER);
+        validateTransactionOwnership(request, email);
 
-     TransactionResponse existing = getExistingTransaction(request, TransactionType.TRANSFER);
-                   if (existing != null) {
-                        return existing;
-                           }
+        TransactionResponse existing =
+                getExistingTransaction(request, TransactionType.TRANSFER);
 
-      BankTransaction transaction = reserveTransaction(request, TransactionType.TRANSFER);
+        if (existing != null) {
+            return existing;
+        }
 
-    if (request.sourceAccount() == null || request.sourceAccount().isBlank()) {
-        throw new InvalidTransactionException("Source account is required");
+        try {
+    return transactionExecutionService.transfer(request);
+
+} catch (DataIntegrityViolationException e) {
+
+    TransactionResponse existingTransaction = getExistingTransaction(request, TransactionType.TRANSFER);
+
+    if (existingTransaction != null) {
+        return existingTransaction;
     }
-
-    if (request.destinationAccount() == null || request.destinationAccount().isBlank()) {
-        throw new InvalidTransactionException("Destination account is required");
-    }
-
-    String sourceId = request.sourceAccount();
-    String destinationId = request.destinationAccount();
-
-    if (sourceId.equals(destinationId)) {
-        throw new InvalidTransactionException("Source and destination accounts cannot be the same");
-    }
-
-
-    String firstId = sourceId.compareTo(destinationId) < 0 ? sourceId : destinationId;
-
-    String secondId = sourceId.compareTo(destinationId) < 0 ? destinationId : sourceId;
-
-    Account firstAccount = accountRepository
-            .findByAccountIdForUpdate(firstId)
-           .orElseThrow(() -> new AccountNotFoundException("Account not found: " + firstId));
-
-    Account secondAccount = accountRepository
-        .findByAccountIdForUpdate(secondId)
-        .orElseThrow(() -> new AccountNotFoundException("Account not found: " + secondId));
-
-  
-    Account sourceAccount = sourceId.equals(firstId) ? firstAccount : secondAccount;
-
-    Account destinationAccount = destinationId.equals(firstId) ? firstAccount : secondAccount;
-
-    validateActiveAccount(sourceAccount);
-    validateActiveAccount(destinationAccount);
-
-    if (sourceAccount.getBalance().compareTo(request.amount()) < 0) {
-       throw new InsufficientBalanceException("Insufficient balance in source account");
-    }
-
-    
-    sourceAccount.setBalance(sourceAccount.getBalance().subtract(request.amount()));
-
-    
-    destinationAccount.setBalance(destinationAccount.getBalance().add(request.amount()));
-
-    accountRepository.save(sourceAccount);
-    accountRepository.save(destinationAccount);
-
-
-          transaction.setSourceAccount(sourceAccount);
-          transaction.setDestinationAccount(destinationAccount);
-
-          transaction.setStatus(TransactionStatus.SUCCESS);
-
-         BankTransaction savedTransaction = transactionRepository.saveAndFlush(transaction);
-         transactionAuditService.recordSuccess(savedTransaction, startTime);
-
-            logSuccessAfterCommit(savedTransaction, "TRANSFER", startTime);
-            return createResponse(savedTransaction, "Transfer successful");
-}catch (RuntimeException e) {
- 
-    recordFailureSafely(request, e);
-    log.error(
-            "TRANSACTION_FAILURE | transactionId={} | account={} | operation={} | reason={}",
-
-            request != null ? request.transactionId() : null,
-
-            request != null ? request.sourceAccount() : null,
-
-            "TRANSFER",
-
-            e.getMessage(),
-
-            e
-    );
 
     throw e;
 }
+
+    } catch (RuntimeException e) {
+
+        recordFailureSafely(request, e);
+
+        log.error(
+        "TRANSACTION_FAILURE | transactionId={} | operation={} | errorCategory={}",
+        request != null ? request.transactionId() : "UNKNOWN",
+        "TRANSFER",
+        e.getClass().getSimpleName()
+);
+
+        throw e;
+    }
 }
+
+
+
+
+
+private Long getAuthenticatedCustomerId(String email) {
+    User user = userRepository.findByEmail(email)
+            .orElseThrow(() -> new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "User not found"
+            ));
+
+    if (user.getCustomer() == null) {
+        throw new AccessDeniedException(
+                "This user is not associated with a customer."
+        );
+    }
+
+    return user.getCustomer().getCustomerId();
+}
+
+
+
+private void validateTransactionOwnership( TransactionRequest request, String email) {
+
+    Long customerId = getAuthenticatedCustomerId(email);
+
+    String accountId;
+
+    switch (request.type()) {
+        case DEPOSIT -> accountId = request.destinationAccount();
+        case WITHDRAWAL, TRANSFER -> accountId = request.sourceAccount();
+        default -> throw new IllegalArgumentException(
+                "Invalid transaction type"
+        );
+    }
+
+    Account account = accountRepository.findById(accountId)
+            .orElseThrow(() -> new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Account not found"
+            ));
+
+    if (!account.getCustomer().getCustomerId().equals(customerId)) {
+        throw new AccessDeniedException(
+                "You are not authorized to perform this transaction."
+        );
+    }
+}
+
+
+
 
 
                                               //
@@ -345,25 +296,6 @@ private TransactionResponse getExistingTransaction( TransactionRequest request,T
 
 
 
-                                      //
-
-    private BankTransaction reserveTransaction(TransactionRequest request,TransactionType type) {
-
-        BankTransaction transaction = new BankTransaction();
-
-                      transaction.setTransactionId(request.transactionId());
-                       transaction.setTransactionType(type);
-                       transaction.setRequestedAmount(request.amount());
-                         transaction.setAmount(request.amount());
-
-               transaction.setRequestedSourceAccount(request.sourceAccount());
-               transaction.setRequestedDestinationAccount(request.destinationAccount());
-
-                    transaction.setStatus(TransactionStatus.PROCESSING);
-
-                 return transactionRepository.saveAndFlush(transaction);
-}
-
 
 
 
@@ -390,62 +322,155 @@ private TransactionResponse getExistingTransaction( TransactionRequest request,T
 
 
 
-    private void validateActiveAccount(Account account) {
+   private TransactionResponse createResponse(BankTransaction transaction, String message) {
 
-        if (!"ACTIVE".equalsIgnoreCase(account.getStatus())) {
-            throw new AccountInactiveException("Account is not active");
-        }
-    }
+    return new TransactionResponse(
+            transaction.getTransactionId(),
+            transaction.getTransactionType(),
+            transaction.getAmount(),
+            transaction.getStatus(),
+            transaction.getSourceAccount() != null
+                    ? transaction.getSourceAccount().getAccountId()
+                    : null,
+            transaction.getDestinationAccount() != null
+                    ? transaction.getDestinationAccount().getAccountId()
+                    : null,
+            message,
+            transaction.getCreatedAt() != null
+                    ? transaction.getCreatedAt()
+                    : LocalDateTime.now()
+    );
+}
 
-    private TransactionResponse createResponse(BankTransaction transaction, String message) {
 
-        return new TransactionResponse(
-                transaction.getTransactionId(),
-                transaction.getTransactionType(),
-                transaction.getAmount(),
-                transaction.getStatus(),
-                message,
-                transaction.getCreatedAt() != null
-                        ? transaction.getCreatedAt()
-                        : LocalDateTime.now()
+   public TransactionResponse getTransactionById(String transactionId, String email) {
+
+    BankTransaction transaction = transactionRepository.findById(transactionId)
+            .orElseThrow(() -> new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Transaction not found with ID: " + transactionId
+            ));
+
+    Long customerId = getAuthenticatedCustomerId(email);
+
+    boolean isOwner =
+            (transaction.getSourceAccount() != null &&
+             transaction.getSourceAccount().getCustomer().getCustomerId().equals(customerId))
+            ||
+            (transaction.getDestinationAccount() != null &&
+             transaction.getDestinationAccount().getCustomer().getCustomerId().equals(customerId));
+
+    if (!isOwner) {
+        throw new AccessDeniedException(
+                "You are not authorized to access this transaction."
         );
-    } 
+    }
 
-                                              
-                                                 //
-    private void logSuccessAfterCommit(BankTransaction transaction, String operation, long startTime) {
+    return createResponse(transaction, "Transaction retrieved successfully");
+}
+                                                              //
 
-    Runnable logAction = () -> {
+public Page<TransactionResponse> getAllTransactions(Pageable pageable) {
 
-        long durationMs = (System.nanoTime() - startTime) / 1_000_000;
+    return transactionRepository.findAll(pageable)
+            .map(transaction -> createResponse(
+                    transaction,
+                    "Transaction retrieved successfully"
+            ));
+}
 
-        log.info( "TRANSACTION_SUCCESS | transactionId={} | account={} | " +
-                "operation={} | result=SUCCESS | thread={} | durationMs={}",
+public Page<TransactionResponse> getTransactionsByAccountId(String accountId, String email, Pageable pageable) {
 
-                transaction.getTransactionId(),
+    Long customerId = getAuthenticatedCustomerId(email);
 
-             transaction.getRequestedSourceAccount() != null 
-             ? transaction.getRequestedSourceAccount():transaction.getRequestedDestinationAccount(), operation,
-                                                        Thread.currentThread().getName(), durationMs);
-            };
+    Account account = accountRepository.findById(accountId)
+            .orElseThrow(() -> new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Account not found"
+            ));
 
-    if (TransactionSynchronizationManager.isSynchronizationActive()) {
-
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        logAction.run();
-                    }
-
-                }
+    if (!account.getCustomer().getCustomerId().equals(customerId)) {
+        throw new AccessDeniedException(
+                "You are not authorized to access this account's transactions."
         );
-
-    }
-     else {
-
-        logAction.run();
-
     }
 
+    return transactionRepository
+            .findBySourceAccount_AccountIdOrDestinationAccount_AccountId(
+                    accountId,
+                    accountId,
+                    pageable
+            )
+            .map(transaction -> createResponse(
+                    transaction,
+                    "Transaction retrieved successfully"
+            ));
+}
+
+
+
+
+                                              //
+public Page<TransactionResponse> getTransactionsByCustomerId(Long customerId, String email, Pageable pageable) {
+
+    Long authenticatedCustomerId = getAuthenticatedCustomerId(email);
+
+    if (!authenticatedCustomerId.equals(customerId)) {
+        throw new AccessDeniedException(
+                "You are not authorized to access this customer's transactions."
+        );
+    }
+
+    return transactionRepository
+            .findBySourceAccount_Customer_CustomerIdOrDestinationAccount_Customer_CustomerId(
+                    customerId,
+                    customerId,
+                    pageable
+            )
+            .map(transaction -> createResponse(
+                    transaction,
+                    "Transaction retrieved successfully"
+            ));
+}
+
+public Page<TransactionResponse> getTransactionsByType(
+        TransactionType type, Pageable pageable) {
+
+    return transactionRepository.findByTransactionType(type, pageable)
+            .map(transaction -> createResponse(
+                    transaction,
+                    "Transaction retrieved successfully"
+            ));
+}
+
+public Page<TransactionResponse> getTransactionsByStatus(
+        TransactionStatus status,
+        Pageable pageable) {
+
+    return transactionRepository.findByStatus(status, pageable)
+            .map(transaction -> createResponse(
+                    transaction,
+                    "Transaction retrieved successfully"
+            ));
+}
+
+public Page<TransactionResponse> getTransactionsByFilters(
+        LocalDateTime startDate,
+        LocalDateTime endDate,
+        TransactionType type,
+        TransactionStatus status,
+        String accountId,
+        Pageable pageable) {
+
+    return transactionRepository.findByFilters(
+            startDate,
+            endDate,
+            type,
+            status,
+            accountId,
+            pageable
+    ).map(transaction -> createResponse(
+            transaction,
+            "Transaction retrieved successfully"
+    ));
 }
 }

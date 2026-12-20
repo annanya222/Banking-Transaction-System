@@ -1,6 +1,6 @@
 # Banking Transaction System
 
-A backend banking application built using **Java 21, Spring Boot, Spring Data JPA, Hibernate, and MySQL** to manage customers, bank accounts, and financial transactions with a focus on transaction safety, data consistency, concurrency control, and failure tracking.
+A secure backend banking application built using **Java 21, Spring Boot, Spring Data JPA, Hibernate, and MySQL** to manage customers, bank accounts, and financial transactions with a focus on transaction safety, data consistency, concurrency control, security, and failure tracking.
 
 ## Technologies Used
 
@@ -10,20 +10,28 @@ A backend banking application built using **Java 21, Spring Boot, Spring Data JP
 - Hibernate
 - MySQL
 - Maven
+- Spring Security and JWT
+- Springdoc OpenAPI and Swagger UI
+- JUnit 5 and Mockito
+- MockMvc
+- HikariCP
 - Git and GitHub
 - Postman
 - SLF4J and Logback
 
 ## Key Features
 
-- Customer creation and retrieval
+- Customer creation, retrieval, and management
 - Bank account creation and retrieval
-- Fetching accounts associated with a customer
+- Customer-specific account and balance retrieval
 - Deposit, withdrawal, and fund transfer operations
 - Account balance and account status validation
 - Pessimistic locking for concurrent transaction safety
 - Transaction management using Spring's `@Transactional`
 - Idempotency to prevent duplicate transaction processing
+- JWT-based authentication and role-based authorization
+- Customer dashboard and transaction statistics
+- Transaction history with filtering, pagination, and sorting
 - Custom exceptions and centralized exception handling
 - Successful transaction audit recording
 - Independent recording of failed and rejected transactions
@@ -43,6 +51,7 @@ The application follows a layered architecture:
 | DTO | Manages API request and response data |
 | Service | Contains business logic and transaction processing |
 | Controller | Exposes REST API endpoints |
+| Config | Contains application and security configurations |
 | Exception | Handles application exceptions |
 | Enums | Defines transaction types and statuses |
 
@@ -53,8 +62,11 @@ The application uses MySQL with the following tables:
 - `customers`
 - `accounts`
 - `bank_transactions`
+- `users`
 - `transaction_audit`
 - `failed_transactions`
+
+Dedicated databases are used for application operations, automated integration testing, and performance benchmarking.
 
 ## Transaction Management and Failure Handling
 
@@ -62,8 +74,17 @@ The application uses MySQL with the following tables:
 - Failed and rejected transactions are stored in the `failed_transactions` table.
 - Failure recording uses `Propagation.REQUIRES_NEW` so that failure records can persist independently of the main transaction.
 - Pessimistic locking helps prevent conflicting concurrent updates to account balances.
-- Idempotency helps prevent duplicate transaction processing.
+- Account locks are acquired in a consistent order during transfers to reduce deadlock risk.
+- Idempotency prevents duplicate transaction processing.
 - Transaction execution details, duration, and thread information are captured for monitoring and auditing.
+
+## Security
+
+- JWT-based authentication.
+- Secure user registration and login.
+- Role-based access control for customer and administrator endpoints.
+- Customer ownership validation for account and transaction operations.
+- Unauthorized and forbidden requests handled through centralized security configuration.
 
 ## Logging and Exception Handling
 
@@ -74,44 +95,85 @@ The application uses MySQL with the following tables:
 - Console and file-based logging.
 - Size-based log rotation and retention.
 
-## API Testing
+## API Documentation
 
-REST APIs are tested using Postman for:
+API documentation is provided using Springdoc OpenAPI.
 
-- Customer and account operations
-- Deposit, withdrawal, and transfer processing
-- Account balance updates
-- Duplicate transaction prevention
-- Insufficient balance handling
-- Inactive account validation
-- Account-not-found scenarios
-- Request validation and exception handling
-- Successful and failed transaction responses
+Swagger UI:
+
+`http://localhost:8080/swagger-ui/index.html`
+
+OpenAPI specification:
+
+`http://localhost:8080/v3/api-docs`
+
+The documentation includes endpoint descriptions, request and response DTOs, validation details, authentication requirements, and example transaction requests.
+
+## Automated Testing
+
+The project includes automated tests using JUnit 5, Mockito, Spring Boot Test, and MockMvc.
+
+Test coverage includes:
+
+- Customer and account service operations
+- Request validation
+- Deposit, withdrawal, and transfer operations
+- Transaction idempotency
+- Duplicate transaction handling
+- Concurrent transaction execution
+- Concurrent withdrawals and transfers
+- Deadlock prevention
+- Transaction audit recording
+- Failure recording
+- JWT authentication and authorization
+- Customer transaction history and access restrictions
+
+The latest full test execution completed with:
+
+- **46 tests executed**
+- **0 failures**
+- **0 errors**
+- **0 skipped**
+
+Run the regular test suite:
+
+```powershell
+.\mvnw test
+```
+
+Performance tests are separated from the regular test suite:
+
+```powershell
+.\mvnw -Pperformance test
+```
 
 ## Performance Testing
 
 Performance testing was implemented using a multithreaded benchmark with **50,000 transaction requests per worker configuration**.
 
-The benchmark was executed with different worker-thread configurations while using a HikariCP connection pool size of 20.
+The benchmark was executed with different worker-thread configurations using HikariCP connection pool sizes of 10 and 20.
 
-### Latest Benchmark Results
+### Latest Benchmark Results — Connection Pool Size 20
 
-| Worker Threads | Total Requests | Successful | Failed | Elapsed Time (Seconds) | Throughput (TPS) |
+| Worker Threads | Total Requests | Successful | Rejected | Elapsed Time (Seconds) | Throughput (TPS) |
 |---:|---:|---:|---:|---:|---:|
-| 1 | 50,000 | 49,500 | 500 | 298.111 | 167.72 |
-| 5 | 50,000 | 49,500 | 500 | 66.788 | 748.64 |
-| 10 | 50,000 | 49,500 | 500 | 66.430 | 752.67 |
-| 20 | 50,000 | 49,500 | 500 | 69.457 | 719.87 |
+| 1 | 50,000 | 49,500 | 500 | 184.105 | 271.58 |
+| 5 | 50,000 | 49,500 | 500 | 40.707 | 1,228.28 |
+| 10 | 50,000 | 49,500 | 500 | 26.865 | 1,861.18 |
+| 20 | 50,000 | 49,500 | 500 | 25.821 | 1,936.41 |
 
 **Key observations:**
 
-- The highest measured throughput was **752.67 transactions per second** with 10 worker threads.
-- Throughput increased significantly when moving from a single worker to concurrent execution.
-- Increasing workers from 10 to 20 resulted in a decrease in measured throughput.
-- Each configuration processed 49,500 successful requests and 500 failed requests.
-- Account balances were checked after testing to verify that no account had a negative balance.
+- The highest measured throughput was **1,936.41 transactions per second** with 20 worker threads.
+- Throughput increased with concurrent execution in the tested configurations.
+- The 20-worker configuration achieved the highest throughput.
+- Each configuration processed 49,500 successful transactions and 500 rejected requests.
+- No unexpected transaction failures were recorded.
+- Account balances were verified after testing to ensure data consistency and prevent negative balances.
 
-Detailed benchmark results are available in `PERFORMANCE_REPORT.md` and `performance-results.csv`.
+Additional metrics include average latency, p95 and p99 latency, CPU usage, heap memory, and database connection usage.
+
+Detailed benchmark results are documented in `PERFORMANCE_TESTING_REPORT.md`.
 
 ## Current Project Status
 
@@ -121,30 +183,65 @@ Detailed benchmark results are available in `PERFORMANCE_REPORT.md` and `perform
 - Deposit, withdrawal, and transfer APIs implemented and tested.
 - Transaction validation and exception handling implemented.
 - Pessimistic locking and transaction management implemented.
-- Transaction idempotency implemented.
+- Transaction idempotency implemented and tested.
 - Successful transaction audit and independent failure recording implemented.
+- JWT authentication and role-based authorization implemented.
+- Dashboard and transaction history APIs implemented.
 - Structured logging and log rotation configured.
-- Transaction scenarios and database records verified.
+- Automated testing completed successfully.
 - Multithreaded performance testing completed.
-- Performance results documented and benchmark data exported to CSV.
-
-## Remaining Work
-
-- Complete duplicate transaction ID testing with different transaction details.
-- Execute and document the remaining SQL reports and query analysis.
+- Swagger API documentation configured.
+- Request and response DTO documentation added.
 
 ## Repository Files
 
 ### Documentation
-- `PERFORMANCE_REPORT.md` – Detailed performance testing report.
-- `performance-results.csv` – Benchmark results.
+
+- `PERFORMANCE_TESTING_REPORT.md` – Detailed performance testing report.
 - `docs/architecture.md` – Application architecture.
 - `docs/er-diagram.md` – Database entity relationship diagram.
+- `docs/database-setup.md` – Database creation and configuration instructions.
+- `docs/testing.md` – Automated and performance testing instructions.
 - `docs/design-note.md` – Technical design decisions.
 - `docs/sample-logs.txt` – Sample structured log entries.
 
 ### Database Scripts
+
 - `database/schema.sql`
+- `database/schema-test.sql`
 - `database/seed-data.sql`
 - `database/indexes.sql`
 - `database/reports.sql`
+
+### Performance Results
+
+- `performance-results-pool-10.csv`
+- `performance-results-pool-20.csv`
+
+## Getting Started
+
+### Prerequisites
+
+- Java 21
+- MySQL Server
+- Git
+
+### Setup
+
+1. Clone the repository.
+2. Create the required MySQL databases.
+3. Execute the database schema scripts.
+4. Configure the required environment variables for database credentials and JWT.
+5. Run the application using the Maven wrapper:
+
+```powershell
+.\mvnw spring-boot:run
+```
+
+6. Open Swagger UI to explore and test the APIs:
+
+`http://localhost:8080/swagger-ui/index.html`
+
+For detailed setup instructions, refer to `docs/database-setup.md`.
+
+For automated testing instructions, refer to `docs/testing.md`.

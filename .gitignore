@@ -54,3 +54,7 @@ application-local.properties
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Project documentation screenshots
+!screenshots/
+!screenshots/**

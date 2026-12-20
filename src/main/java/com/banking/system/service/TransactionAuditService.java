@@ -28,7 +28,6 @@ public class TransactionAuditService {
         audit.setAction("SUCCESS");
 
         audit.setThreadName(Thread.currentThread().getName());
-
         long durationMs = (System.nanoTime() - startTime) / 1_000_000;
 
         audit.setDurationMs(durationMs);

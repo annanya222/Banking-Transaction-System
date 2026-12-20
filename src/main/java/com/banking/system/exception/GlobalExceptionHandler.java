@@ -15,13 +15,25 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
 
+
+import com.banking.system.service.FailureRecordingService;
+import com.banking.system.dto.TransactionRequest;
 import java.time.LocalDateTime;
+import org.springframework.security.access.AccessDeniedException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private final FailureRecordingService failureRecordingService;
+
+  public GlobalExceptionHandler(FailureRecordingService failureRecordingService){
+    this.failureRecordingService = failureRecordingService;
+}
 
     private ResponseEntity<ApiErrorResponse> buildResponse(HttpStatus status, String message, HttpServletRequest request) {
         
@@ -74,17 +86,47 @@ public class GlobalExceptionHandler {
         );
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiErrorResponse> handleValidationErrors(MethodArgumentNotValidException ex, HttpServletRequest request ) {
-        String message = ex.getBindingResult()
-                .getFieldErrors()
-                .stream()
-                .findFirst()
-                .map(error -> error.getField() + ": " + error.getDefaultMessage())
-                .orElse("Validation failed");
+   @ExceptionHandler(MethodArgumentNotValidException.class)
+public ResponseEntity<ApiErrorResponse> handleValidationErrors(MethodArgumentNotValidException ex,HttpServletRequest request) {
 
-        return buildResponse(HttpStatus.BAD_REQUEST, message, request);
+    String message = ex.getBindingResult()
+            .getFieldErrors()
+            .stream()
+            .findFirst()
+            .map(error -> error.getField() + ": " + error.getDefaultMessage())
+            .orElse("Validation failed");
+
+    String transactionId = "UNKNOWN";
+    String sourceAccountId = null;
+    String destinationAccountId = null;
+
+    Object target = ex.getBindingResult().getTarget();
+
+   if (target instanceof TransactionRequest transactionRequest) {
+    transactionId = transactionRequest.transactionId();
+    sourceAccountId = transactionRequest.sourceAccount();
+    destinationAccountId = transactionRequest.destinationAccount();
+  }
+
+    try {
+        failureRecordingService.recordFailure(
+        transactionId,
+        sourceAccountId,
+        destinationAccountId,
+        ex.getClass().getSimpleName(),
+        message,
+        "REJECTED"
+);
+    } catch (Exception recordingException) {
+        log.error(
+                "Failed to record rejected request | transactionId={} | errorCategory={}",
+                transactionId,
+                recordingException.getClass().getSimpleName()
+        );
     }
+
+    return buildResponse(HttpStatus.BAD_REQUEST, message, request);
+}
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidRequestBody( HttpMessageNotReadableException ex,HttpServletRequest request) {
@@ -94,6 +136,51 @@ public class GlobalExceptionHandler {
                 request
         );
     }
+
+     @ExceptionHandler(ResponseStatusException.class)
+         public ResponseEntity<ApiErrorResponse> handleResponseStatusException(ResponseStatusException ex, HttpServletRequest request) {
+            HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+            return buildResponse(status, ex.getReason(), request);
+        }
+
+
+@ExceptionHandler(AuthorizationDeniedException.class)
+public ResponseEntity<ApiErrorResponse> handleAuthorizationDenied(
+        AuthorizationDeniedException ex,
+        HttpServletRequest request) {
+
+    return buildResponse(
+            HttpStatus.FORBIDDEN,
+            "You do not have permission to access this resource.",
+            request
+    );
+}
+
+
+@ExceptionHandler(AccessDeniedException.class)
+public ResponseEntity<ApiErrorResponse> handleAccessDenied(
+        AccessDeniedException ex,
+        HttpServletRequest request) {
+
+    return buildResponse(
+            HttpStatus.FORBIDDEN,
+            "You do not have permission to access this resource.",
+            request
+    );
+}
+
+
+@ExceptionHandler(BadCredentialsException.class)
+public ResponseEntity<ApiErrorResponse> handleBadCredentials(
+        BadCredentialsException ex,
+        HttpServletRequest request) {
+
+    return buildResponse(
+            HttpStatus.UNAUTHORIZED,
+            "Invalid email or password.",
+            request
+    );
+}
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleGeneralException(Exception ex,HttpServletRequest request) {
