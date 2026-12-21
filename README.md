@@ -1,10 +1,10 @@
 # Banking Transaction System
 
-A secure backend banking application built using **Java 21, Spring Boot, Spring Data JPA, Hibernate, and MySQL** to manage customers, bank accounts, and financial transactions with a focus on transaction safety, data consistency, concurrency control, security, and failure tracking.
+A secure backend banking application built using **Java 17, Spring Boot, Spring Data JPA, Hibernate, and MySQL** to manage customers, bank accounts, and financial transactions with a focus on transaction safety, data consistency, concurrency control, security, and failure tracking.
 
 ## Technologies Used
 
-- Java 21
+- Java 17
 - Spring Boot
 - Spring Data JPA
 - Hibernate
@@ -130,7 +130,7 @@ Test coverage includes:
 
 The latest full test execution completed with:
 
-- **46 tests executed**
+- **71 tests executed**
 - **0 failures**
 - **0 errors**
 - **0 skipped**
@@ -149,32 +149,41 @@ Performance tests are separated from the regular test suite:
 
 ## Performance Testing
 
-Performance testing was implemented using a multithreaded benchmark with **50,000 transaction requests per worker configuration**.
+Performance testing uses a multithreaded benchmark with **50,000 transaction requests per worker configuration**.
 
-The benchmark was executed with different worker-thread configurations using HikariCP connection pool sizes of 10 and 20.
+The benchmark was executed with HikariCP connection pool sizes of 10 and 20, using 1, 5, 10 and 20 worker threads.
 
-### Latest Benchmark Results — Connection Pool Size 20
+### Latest Benchmark Results - Connection Pool Size 10
 
-| Worker Threads | Total Requests | Successful | Rejected | Elapsed Time (Seconds) | Throughput (TPS) |
-|---:|---:|---:|---:|---:|---:|
-| 1 | 50,000 | 49,500 | 500 | 184.105 | 271.58 |
-| 5 | 50,000 | 49,500 | 500 | 40.707 | 1,228.28 |
-| 10 | 50,000 | 49,500 | 500 | 26.865 | 1,861.18 |
-| 20 | 50,000 | 49,500 | 500 | 25.821 | 1,936.41 |
+| Worker Threads | Total Requests | Successful | Rejected | Elapsed Time (Seconds) | Throughput (TPS) | Successful TPS |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 50,000 | 49,500 | 500 | 152.834 | 327.15 | 323.88 |
+| 5 | 50,000 | 49,500 | 500 | 42.195 | 1,184.96 | 1,173.11 |
+| 10 | 50,000 | 49,500 | 500 | 27.542 | 1,815.38 | 1,797.23 |
+| 20 | 50,000 | 49,500 | 500 | 29.767 | 1,679.74 | 1,662.94 |
+
+### Latest Benchmark Results - Connection Pool Size 20
+
+| Worker Threads | Total Requests | Successful | Rejected | Elapsed Time (Seconds) | Throughput (TPS) | Successful TPS |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 50,000 | 49,500 | 500 | 221.132 | 226.11 | 223.85 |
+| 5 | 50,000 | 49,500 | 500 | 38.611 | 1,294.97 | 1,282.02 |
+| 10 | 50,000 | 49,500 | 500 | 29.427 | 1,699.11 | 1,682.12 |
+| 20 | 50,000 | 49,500 | 500 | 23.586 | 2,119.88 | 2,098.68 |
 
 **Key observations:**
 
-- The highest measured throughput was **1,936.41 transactions per second** with 20 worker threads.
-- Throughput increased with concurrent execution in the tested configurations.
-- The 20-worker configuration achieved the highest throughput.
-- Each configuration processed 49,500 successful transactions and 500 rejected requests.
+- The highest measured throughput was **2,119.88 TPS**, achieved with a pool size of 20 and 20 worker threads.
+- With a pool size of 10, throughput peaked at 10 workers and decreased at 20 workers.
+- At 10 workers, the pool size of 10 achieved higher throughput than the pool size of 20.
+- At 20 workers, the pool size of 20 achieved higher throughput than the pool size of 10.
+- All eight configurations processed 49,500 successful transactions and 500 expected rejected requests.
 - No unexpected transaction failures were recorded.
-- Account balances were verified after testing to ensure data consistency and prevent negative balances.
+- Each configuration verified 49,500 transaction records, 49,500 audit records and zero failure records.
 
-Additional metrics include average latency, p95 and p99 latency, CPU usage, heap memory, and database connection usage.
+Additional metrics include average latency, p95 and p99 latency, CPU usage, heap memory and database connection usage.
 
-Detailed benchmark results are documented in `PERFORMANCE_TESTING_REPORT.md`.
-
+Detailed benchmark results are documented in `PERFORMANCE_TESTING_REPORT.md`. Raw results are available in `performance-results-pool-10.csv` and `performance-results-pool-20.csv`.
 ## Current Project Status
 
 - Database schema and entity classes implemented.
@@ -222,7 +231,7 @@ Detailed benchmark results are documented in `PERFORMANCE_TESTING_REPORT.md`.
 
 ### Prerequisites
 
-- Java 21
+- Java 17
 - MySQL Server
 - Git
 
